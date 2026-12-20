@@ -20,7 +20,7 @@ jobs:
         run: |
           set -eo pipefail
           test "$(uname -m)" = arm64
-          curl -fsSL --retry 3 https://api.github.com/repos/crosswk/SayIt/issues/106 -o "$RUNNER_TEMP/issue.json"
+          curl -fsSL --retry 3 -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/crosswk/SayIt/issues/106 -o "$RUNNER_TEMP/issue.json"
           python3 - "$RUNNER_TEMP/issue.json" <<'PY'
           import json, sys, pathlib
           body = json.load(open(sys.argv[1]))['body'].replace('\r','')
