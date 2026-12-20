@@ -51,7 +51,13 @@ jobs:
           npx --no-install tauri build --bundles app
           app=src-tauri/target/release/bundle/macos/SayIt.app
           codesign --verify --deep --strict "$app"
-          lipo -verify_arch arm64 "$app/Contents/MacOS/sayit"
+          lipo "$app/Contents/MacOS/sayit" -verify_arch arm64
+          ditto -c -k --keepParent "$app" ../SayIt.app.zip
+      - name: Create disk image
+        run: |
+          set -eo pipefail
+          cd client
+          app=src-tauri/target/release/bundle/macos/SayIt.app
           mkdir ../image
           ditto "$app" ../image/SayIt.app
           ln -s /Applications ../image/Applications
@@ -59,6 +65,13 @@ jobs:
           cd ..
           hdiutil verify SayIt-arm64.dmg
           shasum -a 256 SayIt-arm64.dmg source.tar.gz | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: failure() && hashFiles('SayIt.app.zip') != ''
+        with:
+          name: SayIt-app-backup
+          path: |
+            SayIt.app.zip
+            source.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: SayIt-0.2.7-macOS-arm64-mic-fix
