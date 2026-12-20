@@ -1,0 +1,70 @@
+name: SayIt macOS ARM64
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/build.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: crosswk/SayIt
+          ref: 905125dff08545f5147a3fdab92ee5226905bfc7
+          persist-credentials: false
+      - name: Verify and apply crosswk/SayIt issue 106
+        run: |
+          set -eo pipefail
+          test "$(uname -m)" = arm64
+          curl -fsSL --retry 3 https://api.github.com/repos/crosswk/SayIt/issues/106 -o "$RUNNER_TEMP/issue.json"
+          python3 - "$RUNNER_TEMP/issue.json" <<'PY'
+          import json, sys, pathlib
+          body = json.load(open(sys.argv[1]))['body'].replace('\r','')
+          fence = chr(96)*3
+          patch = body.split(fence+'diff\n')[1].split(fence)[0].strip()
+          pathlib.Path('mic.patch').write_text(patch)
+          PY
+          echo 'f3e5aef586b8792f0c915efa79506bdcbb19a765218b1606da4102578e382316  mic.patch' | shasum -a 256 -c -
+          echo >> mic.patch
+          git apply mic.patch
+          git diff --check
+          echo "Unofficial SayIt v0.2.7 with background recording changes from https://github.com/crosswk/SayIt/issues/106 applied on $(date -u +%F). See mic.patch and LICENSE." > CHANGES.txt
+          git ls-files -z | tar -czf source.tar.gz --null -T - CHANGES.txt mic.patch
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build and verify app
+        working-directory: client
+        env:
+          APPLE_SIGNING_IDENTITY: '-'
+          CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+        run: |
+          set -eo pipefail
+          rustup update stable --no-self-update
+          rustup default stable
+          sed -i '' 's|https://registry.npmmirror.com/|https://registry.npmjs.org/|g' package-lock.json
+          npm ci --no-audit --no-fund
+          npx --no-install tauri build --bundles app
+          app=src-tauri/target/release/bundle/macos/SayIt.app
+          codesign --verify --deep --strict "$app"
+          lipo -verify_arch arm64 "$app/Contents/MacOS/sayit"
+          mkdir ../image
+          ditto "$app" ../image/SayIt.app
+          ln -s /Applications ../image/Applications
+          hdiutil create -volname SayIt -srcfolder ../image -format UDZO ../SayIt-arm64.dmg
+          cd ..
+          hdiutil verify SayIt-arm64.dmg
+          shasum -a 256 SayIt-arm64.dmg source.tar.gz | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SayIt-0.2.7-macOS-arm64-mic-fix
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            SayIt-arm64.dmg
+            source.tar.gz
+            SHA256SUMS
